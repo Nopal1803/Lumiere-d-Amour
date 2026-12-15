@@ -35,8 +35,7 @@
         title: 'Makan Malam Berdua',
         description: 'Pilih tempat makan yang lagi kamu pengin akhir pekan ini.',
         image_url: 'assets/placeholder-photo.svg',
-        voucher_code_or_link: 'DINNER-DATE',
-        is_claimed: false
+        voucher_code_or_link: 'DINNER-DATE'
       }
     ]
   };
@@ -46,34 +45,85 @@
   let flippedCount = 0;
   let currentVideoIdx = 0;
   let userPausedMusic = false;
-  let countdownTimer = null;
+  let hasMusicUrl = false;
 
   document.addEventListener('DOMContentLoaded', init);
 
   async function init() {
     renderAmbientDecorations();
     bindCoverAndMusic();
+    bindTvControls();
+
+    let progress = 8;
+    setLoadingProgress(progress);
+
+    const ticker = setInterval(() => {
+      if (progress < 72) {
+        progress += Math.random() * 9 + 3;
+        setLoadingProgress(Math.min(72, Math.round(progress)));
+      }
+    }, 180);
 
     if (!isApiConfigured()) {
       document.getElementById('configNotice').hidden = false;
-      hydrateUI(FALLBACK_DATA);
-      return;
+      appData = FALLBACK_DATA;
+    } else {
+      try {
+        appData = await apiGetAllData();
+      } catch (err) {
+        console.warn('Gagal memuat data live, menggunakan pratinjau:', err.message);
+        appData = FALLBACK_DATA;
+      }
     }
 
-    try {
-      appData = await apiGetAllData();
-      hydrateUI(appData);
-    } catch (err) {
-      console.warn('Gagal memuat data live, menggunakan pratinjau:', err.message);
-      hydrateUI(FALLBACK_DATA);
+    clearInterval(ticker);
+    setLoadingProgress(85);
+    hydrateUI(appData);
+
+    // Preload main couple photo & first few images before revealing cover
+    await preloadKeyAssets(appData);
+    setLoadingProgress(100);
+
+    setTimeout(() => {
+      document.getElementById('loadingScreen').classList.add('done');
+    }, 320);
+  }
+
+  function setLoadingProgress(pct) {
+    const val = Math.max(0, Math.min(100, Math.round(pct)));
+    document.getElementById('loadingBarFill').style.width = `${val}%`;
+    document.getElementById('loadingPercent').textContent = `${val}%`;
+  }
+
+  function preloadKeyAssets(data) {
+    const urls = [];
+    if (data.settings && data.settings.main_photo_url) {
+      urls.push(normalizeDriveMediaUrl(data.settings.main_photo_url, 'image'));
     }
+    (data.floatingPhotos || []).slice(0, 4).forEach((p) => {
+      if (p.image_url) urls.push(normalizeDriveMediaUrl(p.image_url, 'image'));
+    });
+    (data.scrapbook || []).slice(0, 2).forEach((p) => {
+      if (p.image_url) urls.push(normalizeDriveMediaUrl(p.image_url, 'image'));
+    });
+
+    if (urls.length === 0) return Promise.resolve();
+
+    const loaders = urls.map((u) => new Promise((resolve) => {
+      const img = new Image();
+      img.onload = resolve;
+      img.onerror = resolve;
+      img.src = u;
+    }));
+
+    const timeout = new Promise((resolve) => setTimeout(resolve, 2500));
+    return Promise.race([Promise.all(loaders), timeout]);
   }
 
   function hydrateUI(data) {
     const s = data.settings || {};
     const coupleName = s.couple_name || 'Sayangku';
 
-    // Cover & Hero
     document.getElementById('coverTitle').textContent = s.cover_title || 'Happy Birthday';
     document.getElementById('coverCoupleName').textContent = coupleName;
     document.getElementById('coverSubtitle').textContent = s.cover_subtitle || '';
@@ -89,32 +139,22 @@
       this.src = 'assets/placeholder-photo.svg';
     };
 
-    // Music
     setupMusic(s.music_url);
-
-    // Floating Polaroids
     renderFloatingAmbientPhotos(data.floatingPhotos || []);
-
-    // Calendar & Countdown
     renderBirthdayCalendar(s.birthday_date);
-
-    // 3D Scrapbook
-    buildScrapbook(data.scrapbook || [], s.opening_text || '');
-
-    // Retro TV
+    buildScrapbook(data.scrapbook || []);
     setupRetroTV(data.videos || []);
-
-    // Gifts
     renderGifts(data.gifts || []);
   }
 
   /* ==========================================================================
-     Cover, Confetti & Background Music
+     Cover, Confetti & Spotify-Style Background Music
      ========================================================================== */
   function bindCoverAndMusic() {
     const cover = document.getElementById('coverScreen');
     const openBtn = document.getElementById('openGreetingBtn');
-    const musicFab = document.getElementById('musicFab');
+    const playerBox = document.getElementById('musicPlayer');
+    const toggleBtn = document.getElementById('musicToggleBtn');
     const audio = document.getElementById('bgAudio');
 
     openBtn.addEventListener('click', () => {
@@ -122,70 +162,97 @@
       document.body.classList.remove('cover-locked');
       launchConfetti();
 
-      if (audio.src && !userPausedMusic) {
+      if (hasMusicUrl && !userPausedMusic) {
+        playerBox.hidden = false;
         audio.play().then(() => {
-          musicFab.classList.add('playing');
-          document.getElementById('musicLabel').textContent = 'Jeda Musik';
-        }).catch(() => {});
+          syncMusicUI(true);
+        }).catch(() => {
+          syncMusicUI(false);
+        });
       }
     });
 
-    musicFab.addEventListener('click', () => {
-      if (!audio.src) return;
+    toggleBtn.addEventListener('click', () => {
+      if (!hasMusicUrl) return;
       if (audio.paused) {
         userPausedMusic = false;
-        audio.play().then(() => {
-          musicFab.classList.add('playing');
-          document.getElementById('musicLabel').textContent = 'Jeda Musik';
-        }).catch(() => {});
+        audio.play().then(() => syncMusicUI(true)).catch(() => {});
       } else {
         userPausedMusic = true;
         audio.pause();
-        musicFab.classList.remove('playing');
-        document.getElementById('musicLabel').textContent = 'Putar Musik';
+        syncMusicUI(false);
+      }
+    });
+
+    audio.addEventListener('timeupdate', () => {
+      if (!audio.duration) return;
+      const pct = (audio.currentTime / audio.duration) * 100;
+      document.getElementById('musicProgressFill').style.width = `${pct}%`;
+    });
+
+    // Fallback if Drive uc?export=download fails in <audio>
+    audio.addEventListener('error', () => {
+      if (audio.dataset.fallbackTried) return;
+      const raw = audio.dataset.rawUrl || '';
+      const m = raw.match(/\/file\/d\/([a-zA-Z0-9_-]+)/) || raw.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+      if (m && raw.includes('drive.google.com')) {
+        audio.dataset.fallbackTried = '1';
+        audio.src = `https://docs.google.com/uc?export=open&id=${m[1]}`;
+        audio.load();
       }
     });
   }
 
   function setupMusic(musicUrl) {
-    const musicFab = document.getElementById('musicFab');
+    const playerBox = document.getElementById('musicPlayer');
     const audio = document.getElementById('bgAudio');
     if (!musicUrl) {
-      musicFab.hidden = true;
+      hasMusicUrl = false;
+      playerBox.hidden = true;
       return;
     }
+    hasMusicUrl = true;
+    audio.dataset.rawUrl = musicUrl;
+    audio.dataset.fallbackTried = '';
     audio.src = normalizeDriveMediaUrl(musicUrl, 'audio');
-    musicFab.hidden = false;
+    audio.load();
+  }
+
+  function syncMusicUI(isPlaying) {
+    const playerBox = document.getElementById('musicPlayer');
+    const icon = document.getElementById('musicToggleIcon');
+    const status = document.getElementById('musicStatusText');
+
+    playerBox.classList.toggle('playing', isPlaying);
+    icon.innerHTML = isPlaying ? '&#10074;&#10074;' : '&#9654;';
+    status.textContent = isPlaying ? 'Memutar' : 'Dijeda';
   }
 
   function pauseMusicForVideo() {
     const audio = document.getElementById('bgAudio');
-    const musicFab = document.getElementById('musicFab');
     if (audio && !audio.paused) {
       audio.pause();
-      musicFab.classList.remove('playing');
+      syncMusicUI(false);
     }
   }
 
   function resumeMusicAfterVideo() {
     const audio = document.getElementById('bgAudio');
-    const musicFab = document.getElementById('musicFab');
-    if (audio && audio.src && audio.paused && !userPausedMusic) {
-      audio.play().then(() => {
-        musicFab.classList.add('playing');
-      }).catch(() => {});
+    if (hasMusicUrl && audio && audio.paused && !userPausedMusic) {
+      audio.play().then(() => syncMusicUI(true)).catch(() => {});
     }
   }
 
   /* ==========================================================================
-     Ambient Layer & Floating Polaroids
+     Rich Romantic Ambient Layer (Bokeh, Stars, Hearts, Flowers, Sprinkles, Polaroids)
      ========================================================================== */
   function renderAmbientDecorations() {
     const layer = document.getElementById('ambientLayer');
     const orbs = [
-      { top: '8%', left: '10%', size: 220, color: 'rgba(255, 92, 147, 0.35)', dur: '20s' },
-      { top: '52%', left: '72%', size: 260, color: 'rgba(199, 125, 255, 0.3)', dur: '24s' },
-      { top: '78%', left: '16%', size: 190, color: 'rgba(244, 194, 194, 0.22)', dur: '17s' }
+      { top: '6%', left: '8%', size: 220, color: 'rgba(255, 92, 147, 0.38)', dur: '18s' },
+      { top: '42%', left: '68%', size: 250, color: 'rgba(199, 125, 255, 0.34)', dur: '22s' },
+      { top: '76%', left: '12%', size: 210, color: 'rgba(244, 194, 194, 0.25)', dur: '16s' },
+      { top: '22%', left: '52%', size: 170, color: 'rgba(255, 158, 187, 0.24)', dur: '20s' }
     ];
     orbs.forEach((o) => {
       const el = document.createElement('div');
@@ -194,26 +261,43 @@
       layer.appendChild(el);
     });
 
-    for (let i = 0; i < 22; i++) {
+    for (let i = 0; i < 34; i++) {
       const star = document.createElement('div');
       star.className = 'twinkle-star';
-      star.style.left = `${(i * 37 + 11) % 96}%`;
-      star.style.top = `${(i * 23 + 7) % 94}%`;
-      star.style.setProperty('--dur', `${2.4 + (i % 4) * 0.9}s`);
-      star.style.animationDelay = `${(i % 5) * 0.6}s`;
+      star.style.left = `${(i * 29 + 5) % 97}%`;
+      star.style.top = `${(i * 19 + 4) % 95}%`;
+      star.style.setProperty('--dur', `${2.1 + (i % 4) * 0.8}s`);
+      star.style.animationDelay = `${(i % 6) * 0.5}s`;
       layer.appendChild(star);
     }
 
-    for (let i = 0; i < 10; i++) {
+    const symbols = ['♥', '✿', '❀', '♥', '♡'];
+    const symColors = ['#FF5C93', '#FF9EBB', '#F4C2C2', '#C77DFF'];
+    for (let i = 0; i < 18; i++) {
       const petal = document.createElement('span');
       petal.className = 'floating-petal';
-      petal.textContent = i % 2 === 0 ? '♥' : '✿';
-      petal.style.left = `${(i * 11 + 4) % 94}%`;
-      petal.style.setProperty('--dur', `${14 + (i % 5) * 3}s`);
-      petal.style.setProperty('--drift', `${i % 2 === 0 ? 45 : -45}px`);
-      petal.style.setProperty('--size', `${12 + (i % 3) * 4}px`);
-      petal.style.animationDelay = `${i * 1.4}s`;
+      petal.textContent = symbols[i % symbols.length];
+      petal.style.left = `${(i * 6 + 3) % 95}%`;
+      petal.style.setProperty('--color', symColors[i % symColors.length]);
+      petal.style.setProperty('--dur', `${12 + (i % 5) * 2.5}s`);
+      petal.style.setProperty('--drift', `${i % 2 === 0 ? 48 : -48}px`);
+      petal.style.setProperty('--size', `${13 + (i % 3) * 5}px`);
+      petal.style.animationDelay = `${i * 0.85}s`;
       layer.appendChild(petal);
+    }
+
+    const sprinkleColors = ['#FF5C93', '#FF9EBB', '#C77DFF', '#F4C2C2', '#FFF5F8'];
+    for (let i = 0; i < 20; i++) {
+      const sp = document.createElement('span');
+      sp.className = 'floating-sprinkle';
+      sp.style.left = `${(i * 13 + 2) % 96}%`;
+      sp.style.setProperty('--color', sprinkleColors[i % sprinkleColors.length]);
+      sp.style.setProperty('--w', `${4 + (i % 3)}px`);
+      sp.style.setProperty('--h', `${9 + (i % 4) * 2}px`);
+      sp.style.setProperty('--dur', `${10 + (i % 5) * 2}s`);
+      sp.style.setProperty('--drift', `${i % 2 === 0 ? 35 : -35}px`);
+      sp.style.animationDelay = `${i * 0.65}s`;
+      layer.appendChild(sp);
     }
   }
 
@@ -224,12 +308,12 @@
     floatingPhotos.forEach((item, index) => {
       const card = document.createElement('div');
       card.className = 'floating-polaroid';
-      card.style.left = `${(index * 19 + 7) % 86}%`;
-      card.style.setProperty('--dur', `${22 + (index % 4) * 3}s`);
+      card.style.left = `${(index * 19 + 6) % 82}%`;
+      card.style.setProperty('--dur', `${19 + (index % 4) * 3}s`);
       card.style.setProperty('--drift', `${index % 2 === 0 ? 28 : -28}px`);
       card.style.setProperty('--rot-start', `${index % 2 === 0 ? -9 : 8}deg`);
       card.style.setProperty('--rot-mid', `${index % 2 === 0 ? 7 : -7}deg`);
-      card.style.animationDelay = `${index * 3.5}s`;
+      card.style.animationDelay = `${index * 2.6}s`;
 
       const imgUrl = item.image_url
         ? normalizeDriveMediaUrl(item.image_url, 'image')
@@ -244,7 +328,7 @@
   }
 
   /* ==========================================================================
-     Calendar & Countdown
+     Birthday Calendar (No Countdown, Reads Spreadsheet Date Accurately)
      ========================================================================== */
   function renderBirthdayCalendar(dateStr) {
     const parsed = parseLocalDate(dateStr) || new Date(2026, 11, 25);
@@ -274,68 +358,49 @@
       if (d === day) cell.title = 'Hari Spesial!';
       grid.appendChild(cell);
     }
-
-    if (countdownTimer) clearInterval(countdownTimer);
-    const updateCountdown = () => {
-      const now = new Date();
-      const target = new Date(year, month, day, 0, 0, 0);
-      let diff = target.getTime() - now.getTime();
-      const label = document.getElementById('countdownLabel');
-
-      if (Math.abs(diff) < 86400000 && now.getDate() === day && now.getMonth() === month) {
-        label.textContent = 'Hari ini ulang tahunmu!';
-        diff = 0;
-      } else if (diff < 0) {
-        label.textContent = 'Sudah lewat dari hari ulang tahun';
-        diff = Math.abs(diff);
-      } else {
-        label.textContent = 'Menuju hari ulang tahun';
-      }
-
-      const days = Math.floor(diff / (1000 * 60 * 60 * 24));
-      const hours = Math.floor((diff / (1000 * 60 * 60)) % 24);
-      const mins = Math.floor((diff / (1000 * 60)) % 60);
-      const secs = Math.floor((diff / 1000) % 60);
-
-      document.getElementById('cdDays').textContent = days;
-      document.getElementById('cdHours').textContent = hours;
-      document.getElementById('cdMinutes').textContent = mins;
-      document.getElementById('cdSeconds').textContent = secs;
-    };
-
-    updateCountdown();
-    countdownTimer = setInterval(updateCountdown, 1000);
   }
 
   function parseLocalDate(str) {
     if (!str) return null;
-    const m = String(str).match(/^(\d{4})-(\d{2})-(\d{2})/);
-    if (!m) return null;
-    return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    const raw = String(str).trim();
+    const iso = raw.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (iso) {
+      return new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]));
+    }
+    const dmy = raw.match(/^(\d{2})[\/\-](\d{2})[\/\-](\d{4})/);
+    if (dmy) {
+      return new Date(Number(dmy[3]), Number(dmy[2]) - 1, Number(dmy[1]));
+    }
+    const ts = Date.parse(raw);
+    if (!Number.isNaN(ts)) {
+      const d = new Date(ts);
+      return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    }
+    return null;
   }
 
   /* ==========================================================================
-     3D Double-Sided Hardcover Scrapbook
+     3D Double-Sided Hardcover Album (Direct to Content, No Front Cover)
      ========================================================================== */
-  function buildScrapbook(entries, openingText) {
+  function buildScrapbook(entries) {
     const wrapper = document.getElementById('bookPagesWrapper');
     wrapper.querySelectorAll('.book-sheet').forEach((el) => el.remove());
 
-    // Sheet 0: Front Cover + Kata Pengantar on back
-    const sheetDefs = [
-      {
-        front: { type: 'cover', title: 'Album Kita', subtitle: 'Klik halaman ini untuk membuka' },
-        back: { type: 'preface', title: 'Catatan Awal', text: openingText || 'Kumpulan foto yang sempat kita abadikan.' }
-      }
-    ];
-
-    for (let i = 0; i < entries.length; i += 2) {
+    const sheetDefs = [];
+    if (!entries || entries.length === 0) {
       sheetDefs.push({
-        front: { type: 'entry', entry: entries[i], pageNum: i + 1 },
-        back: entries[i + 1]
-          ? { type: 'entry', entry: entries[i + 1], pageNum: i + 2 }
-          : { type: 'end', title: 'Halaman Terakhir', text: 'Masih banyak foto yang belum masuk ke sini. Nanti kita tambah lagi.' }
+        front: { type: 'empty', title: 'Album Masih Kosong', text: 'Tambahkan foto kenangan melalui Dashboard Admin.' },
+        back: { type: 'empty', title: 'Album Kita', text: 'Tempat menyimpan foto berdua.' }
       });
+    } else {
+      for (let i = 0; i < entries.length; i += 2) {
+        sheetDefs.push({
+          front: { type: 'entry', entry: entries[i], pageNum: i + 1 },
+          back: entries[i + 1]
+            ? { type: 'entry', entry: entries[i + 1], pageNum: i + 2 }
+            : { type: 'empty', title: 'Halaman Terakhir', text: 'Masih banyak foto yang belum masuk ke sini. Nanti kita tambah lagi.' }
+        });
+      }
     }
 
     bookSheets = [];
@@ -367,19 +432,11 @@
   }
 
   function renderSheetFace(face) {
-    if (face.type === 'cover') {
-      return `
-        <div class="sheet-cover-front" style="height:100%;display:flex;flex-direction:column;justify-content:center;align-items:center;padding:1rem;border-radius:8px;">
-          <h3>${escapeHtml(face.title)}</h3>
-          <p style="font-size:0.85rem;color:#E2C4D3;">${escapeHtml(face.subtitle)}</p>
-        </div>
-      `;
-    }
-    if (face.type === 'preface' || face.type === 'end') {
+    if (face.type === 'empty') {
       return `
         <div style="height:100%;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;color:var(--ink-dark);padding:0.75rem;">
-          <h4 class="font-display" style="font-size:1.15rem;color:#5E1F3F;margin-bottom:0.65rem;">${escapeHtml(face.title)}</h4>
-          <p class="font-hand" style="font-size:1.2rem;line-height:1.35;">${escapeHtml(face.text)}</p>
+          <h4 class="font-display" style="font-size:1.1rem;color:#5E1F3F;margin-bottom:0.5rem;">${escapeHtml(face.title)}</h4>
+          <p class="font-hand" style="font-size:1.15rem;line-height:1.3;">${escapeHtml(face.text)}</p>
         </div>
       `;
     }
@@ -411,8 +468,7 @@
 
     document.getElementById('bookPrevBtn').disabled = flippedCount <= 0;
     document.getElementById('bookNextBtn').disabled = flippedCount >= total;
-    document.getElementById('bookIndicator').textContent =
-      flippedCount === 0 ? 'Sampul Depan' : `Lembar ${flippedCount} / ${total}`;
+    document.getElementById('bookIndicator').textContent = `Lembar ${Math.min(flippedCount + 1, total)} / ${total}`;
   }
 
   function bindBookNavigation() {
@@ -450,17 +506,29 @@
   }
 
   /* ==========================================================================
-     Retro-Modern Television (Video Gallery)
+     Retro-Modern Television (Custom Video Player, No Drive Popup/Iframe)
      ========================================================================== */
   function setupRetroTV(videos) {
     const prevBtn = document.getElementById('tvPrevBtn');
     const nextBtn = document.getElementById('tvNextBtn');
+    const videoEl = document.getElementById('tvVideoEl');
+    const emptyMsg = document.getElementById('tvEmptyMsg');
+    const controlsWrap = document.getElementById('tvPlayerControls');
 
     if (!videos || videos.length === 0) {
       prevBtn.disabled = true;
       nextBtn.disabled = true;
+      videoEl.hidden = true;
+      emptyMsg.hidden = false;
+      controlsWrap.style.opacity = '0.45';
+      controlsWrap.style.pointerEvents = 'none';
       return;
     }
+
+    controlsWrap.style.opacity = '1';
+    controlsWrap.style.pointerEvents = 'auto';
+    emptyMsg.hidden = true;
+    videoEl.hidden = false;
 
     currentVideoIdx = 0;
     prevBtn.disabled = videos.length <= 1;
@@ -483,7 +551,7 @@
   }
 
   function renderTvChannel(video, idx) {
-    const container = document.getElementById('tvMediaContainer');
+    const videoEl = document.getElementById('tvVideoEl');
     const chBadge = document.getElementById('tvChBadge');
     const titleEl = document.getElementById('tvVideoTitle');
     const descEl = document.getElementById('tvVideoDesc');
@@ -493,37 +561,126 @@
     descEl.textContent = video.description || '';
 
     const rawUrl = video.video_url || '';
-    if (isDriveUrl(rawUrl)) {
-      const embedUrl = normalizeDriveMediaUrl(rawUrl, 'video_preview');
-      container.innerHTML = `<iframe src="${escapeHtml(embedUrl)}" allow="autoplay; encrypted-media" allowfullscreen></iframe>`;
-      return;
-    }
+    videoEl.dataset.rawUrl = rawUrl;
+    videoEl.dataset.fallbackTried = '';
+    videoEl.src = normalizeDriveMediaUrl(rawUrl, 'video');
+    videoEl.load();
 
-    container.innerHTML = `
-      <video controls playsinline preload="metadata" src="${escapeHtml(rawUrl)}"></video>
-    `;
-    const vidEl = container.querySelector('video');
-    vidEl.addEventListener('play', pauseMusicForVideo);
-    vidEl.addEventListener('pause', resumeMusicAfterVideo);
-    vidEl.addEventListener('ended', resumeMusicAfterVideo);
+    document.getElementById('tvSeekBar').value = 0;
+    document.getElementById('tvTimeCurrent').textContent = '00:00';
+    document.getElementById('tvTimeTotal').textContent = '00:00';
+    document.getElementById('tvPlayBtn').innerHTML = '&#9654;';
+  }
+
+  function bindTvControls() {
+    const videoEl = document.getElementById('tvVideoEl');
+    const playBtn = document.getElementById('tvPlayBtn');
+    const rewindBtn = document.getElementById('tvRewindBtn');
+    const forwardBtn = document.getElementById('tvForwardBtn');
+    const seekBar = document.getElementById('tvSeekBar');
+    const muteBtn = document.getElementById('tvMuteBtn');
+    const volumeBar = document.getElementById('tvVolumeBar');
+    const timeCurr = document.getElementById('tvTimeCurrent');
+    const timeTotal = document.getElementById('tvTimeTotal');
+
+    const togglePlay = () => {
+      if (!videoEl.src) return;
+      if (videoEl.paused) {
+        videoEl.play().catch(() => {});
+      } else {
+        videoEl.pause();
+      }
+    };
+
+    playBtn.addEventListener('click', togglePlay);
+    videoEl.addEventListener('click', togglePlay);
+
+    rewindBtn.addEventListener('click', () => {
+      if (!videoEl.src) return;
+      videoEl.currentTime = Math.max(0, videoEl.currentTime - 10);
+    });
+
+    forwardBtn.addEventListener('click', () => {
+      if (!videoEl.src || !videoEl.duration) return;
+      videoEl.currentTime = Math.min(videoEl.duration, videoEl.currentTime + 10);
+    });
+
+    seekBar.addEventListener('input', () => {
+      if (!videoEl.duration) return;
+      videoEl.currentTime = (Number(seekBar.value) / 100) * videoEl.duration;
+    });
+
+    volumeBar.addEventListener('input', () => {
+      videoEl.volume = Number(volumeBar.value);
+      videoEl.muted = videoEl.volume === 0;
+      muteBtn.innerHTML = videoEl.muted ? '&#128263;' : '&#128266;';
+    });
+
+    muteBtn.addEventListener('click', () => {
+      videoEl.muted = !videoEl.muted;
+      muteBtn.innerHTML = videoEl.muted ? '&#128263;' : '&#128266;';
+    });
+
+    videoEl.addEventListener('loadedmetadata', () => {
+      timeTotal.textContent = formatTime(videoEl.duration);
+    });
+
+    videoEl.addEventListener('timeupdate', () => {
+      timeCurr.textContent = formatTime(videoEl.currentTime);
+      if (videoEl.duration) {
+        seekBar.value = (videoEl.currentTime / videoEl.duration) * 100;
+      }
+    });
+
+    videoEl.addEventListener('play', () => {
+      playBtn.innerHTML = '&#10074;&#10074;';
+      pauseMusicForVideo();
+    });
+
+    videoEl.addEventListener('pause', () => {
+      playBtn.innerHTML = '&#9654;';
+      resumeMusicAfterVideo();
+    });
+
+    videoEl.addEventListener('ended', () => {
+      playBtn.innerHTML = '&#9654;';
+      resumeMusicAfterVideo();
+    });
+
+    videoEl.addEventListener('error', () => {
+      if (videoEl.dataset.fallbackTried) return;
+      const raw = videoEl.dataset.rawUrl || '';
+      const m = raw.match(/\/file\/d\/([a-zA-Z0-9_-]+)/) || raw.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+      if (m && raw.includes('drive.google.com')) {
+        videoEl.dataset.fallbackTried = '1';
+        videoEl.src = `https://docs.google.com/uc?export=open&id=${m[1]}`;
+        videoEl.load();
+      }
+    });
+  }
+
+  function formatTime(sec) {
+    if (!Number.isFinite(sec) || sec < 0) return '00:00';
+    const m = Math.floor(sec / 60);
+    const s = Math.floor(sec % 60);
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
   }
 
   /* ==========================================================================
-     Interactive Gifts
+     Interactive Gifts (Unbox Only, No Claim)
      ========================================================================== */
   function renderGifts(gifts) {
     const grid = document.getElementById('giftsGrid');
     grid.innerHTML = '';
 
     if (!gifts || gifts.length === 0) {
-      grid.innerHTML = '<p style="text-align:center;color:var(--text-muted);grid-column:1/-1;">Belum ada hadiah yang ditambahkan.</p>';
+      grid.innerHTML = '<p style="text-align:center;color:var(--text-muted);grid-column:1/-1;">Belum ada kado yang ditambahkan.</p>';
       return;
     }
 
     gifts.forEach((gift) => {
       const card = document.createElement('div');
-      const claimed = Boolean(gift.is_claimed);
-      card.className = claimed ? 'gift-card unboxed' : 'gift-card';
+      card.className = 'gift-card';
 
       const imgUrl = gift.image_url
         ? normalizeDriveMediaUrl(gift.image_url, 'image')
@@ -542,9 +699,6 @@
           <h3 class="gift-title">${escapeHtml(gift.title || 'Hadiah')}</h3>
           <p class="gift-desc">${escapeHtml(gift.description || '')}</p>
           ${voucher ? `<div class="gift-voucher">${isLink ? `<a href="${escapeHtml(voucher)}" target="_blank" rel="noopener noreferrer">Buka Tautan Hadiah</a>` : `Kode: <strong>${escapeHtml(voucher)}</strong>`}</div>` : ''}
-          <button class="btn-claim ${claimed ? 'claimed' : ''}" type="button" ${claimed ? 'disabled' : ''}>
-            ${claimed ? 'Sudah diklaim ✓' : 'Klaim Hadiah'}
-          </button>
         </div>
       `;
 
@@ -554,29 +708,6 @@
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
           card.classList.add('unboxed');
-        }
-      });
-
-      const claimBtn = card.querySelector('.btn-claim');
-      claimBtn.addEventListener('click', async () => {
-        if (claimBtn.disabled) return;
-        claimBtn.disabled = true;
-        claimBtn.textContent = 'Memproses...';
-
-        if (!isApiConfigured()) {
-          claimBtn.classList.add('claimed');
-          claimBtn.textContent = 'Hadiah Sudah Diklaim ✓';
-          return;
-        }
-
-        try {
-          await apiPost({ action: 'claimGift', id: gift.id });
-          claimBtn.classList.add('claimed');
-          claimBtn.textContent = 'Hadiah Sudah Diklaim ✓';
-        } catch (err) {
-          claimBtn.disabled = false;
-          claimBtn.textContent = 'Klaim Hadiah';
-          alert('Gagal mengklaim hadiah: ' + err.message);
         }
       });
 
@@ -594,7 +725,7 @@
     canvas.height = window.innerHeight;
 
     const colors = ['#FF5C93', '#FF9EBB', '#C77DFF', '#F4C2C2', '#FFF5F8'];
-    const particles = Array.from({ length: 90 }, () => ({
+    const particles = Array.from({ length: 95 }, () => ({
       x: canvas.width / 2,
       y: canvas.height * 0.45,
       vx: (Math.random() - 0.5) * 14,

@@ -2,7 +2,7 @@
 <html lang="id">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Lumiere d'Amour — Happy Birthday</title>
   <meta name="description" content="Website ucapan ulang tahun interaktif penuh kenangan dan doa spesial.">
   <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
@@ -16,6 +16,39 @@
   <!-- Ambient Background Layer (pointer-events: none) -->
   <div id="ambientLayer" class="ambient-layer" aria-hidden="true"></div>
   <canvas id="confettiCanvas" aria-hidden="true"></canvas>
+
+  <!-- Loading Screen (Before Cover & Content) -->
+  <div id="loadingScreen" class="loading-screen" role="status" aria-live="polite">
+    <div class="loading-card">
+      <div class="loading-heart" aria-hidden="true">&#10084;</div>
+      <p class="loading-text">Bentar ya sayangku...</p>
+      <div class="loading-bar-track">
+        <div id="loadingBarFill" class="loading-bar-fill"></div>
+      </div>
+      <span id="loadingPercent" class="loading-percent">0%</span>
+    </div>
+  </div>
+
+  <!-- Spotify-Style Mini Music Player (Top Right) -->
+  <div id="musicPlayer" class="spotify-mini" hidden>
+    <div class="spotify-art" id="spotifyArt">
+      <span class="spotify-disc" aria-hidden="true"></span>
+    </div>
+    <div class="spotify-meta">
+      <span class="spotify-title">Lagu Kita</span>
+      <div class="spotify-sub-row">
+        <span class="eq-bars" aria-hidden="true"><span></span><span></span><span></span></span>
+        <span id="musicStatusText" class="spotify-status">Memutar</span>
+      </div>
+      <div class="spotify-progress-track">
+        <div id="musicProgressFill" class="spotify-progress-fill"></div>
+      </div>
+    </div>
+    <button id="musicToggleBtn" class="spotify-play-btn" type="button" aria-label="Putar atau jeda musik">
+      <span id="musicToggleIcon">&#10074;&#10074;</span>
+    </button>
+  </div>
+  <audio id="bgAudio" loop preload="auto"></audio>
 
   <!-- Cover Screen (Layar Pembuka 100dvh) -->
   <section id="coverScreen" class="cover-screen" aria-label="Layar Pembuka Ucapan">
@@ -47,12 +80,12 @@
       <div id="mainPrayerBox" class="prayer-box"></div>
     </section>
 
-    <!-- 2. Birthday Calendar & Countdown -->
+    <!-- 2. Birthday Calendar (No Countdown) -->
     <section class="airy-section" aria-labelledby="calendarHeading">
       <div class="section-header">
         <h2 id="calendarHeading" class="section-title">Tanggal Spesial</h2>
       </div>
-      <div class="calendar-wrap">
+      <div class="calendar-single-wrap">
         <div class="calendar-card">
           <div class="calendar-head">
             <span id="calMonthName" class="calendar-month">Desember</span>
@@ -63,31 +96,10 @@
           </div>
           <div id="calendarDays" class="calendar-days"></div>
         </div>
-        <div class="countdown-panel">
-          <p id="countdownLabel" class="countdown-label">Menuju Hari Ulang Tahun</p>
-          <div class="countdown-grid">
-            <div class="countdown-cell">
-              <span id="cdDays" class="countdown-num">0</span>
-              <span class="countdown-unit">Hari</span>
-            </div>
-            <div class="countdown-cell">
-              <span id="cdHours" class="countdown-num">0</span>
-              <span class="countdown-unit">Jam</span>
-            </div>
-            <div class="countdown-cell">
-              <span id="cdMinutes" class="countdown-num">0</span>
-              <span class="countdown-unit">Menit</span>
-            </div>
-            <div class="countdown-cell">
-              <span id="cdSeconds" class="countdown-num">0</span>
-              <span class="countdown-unit">Detik</span>
-            </div>
-          </div>
-        </div>
       </div>
     </section>
 
-    <!-- 3. 3D Double-Sided Hardcover Scrapbook -->
+    <!-- 3. 3D Double-Sided Hardcover Album (Direct to Content) -->
     <section class="airy-section" aria-labelledby="scrapbookHeading">
       <div class="section-header">
         <h2 id="scrapbookHeading" class="section-title">Album Kita</h2>
@@ -101,20 +113,19 @@
           <span class="book-ribbon" aria-hidden="true"></span>
           <div id="bookPagesWrapper" class="book-pages-wrapper">
             <div class="book-left-base">
-              <p class="font-display" style="font-size:1.15rem;color:#3B1328;">Lumiere d'Amour</p>
-              <p class="font-hand" style="font-size:1.1rem;color:#7E4863;margin-top:0.35rem;">Klik halaman kanan untuk membuka buku</p>
+              <p class="font-hand" style="font-size:1.15rem;color:#7E4863;">Ketuk halaman kanan untuk membalik</p>
             </div>
           </div>
         </div>
       </div>
       <div class="book-controls">
         <button id="bookPrevBtn" class="btn-ghost" type="button">&larr; Sebelumnya</button>
-        <span id="bookIndicator" class="book-indicator">Sampul</span>
+        <span id="bookIndicator" class="book-indicator">Hal. 1</span>
         <button id="bookNextBtn" class="btn-ghost" type="button">Berikutnya &rarr;</button>
       </div>
     </section>
 
-    <!-- 4. Retro-Modern TV Video Gallery -->
+    <!-- 4. Retro-Modern TV (Custom Video Player) -->
     <section class="airy-section" aria-labelledby="tvHeading">
       <div class="section-header">
         <h2 id="tvHeading" class="section-title">Televisi Mini</h2>
@@ -124,10 +135,30 @@
         <div class="tv-cabinet">
           <div id="tvScreenBezel" class="tv-screen-bezel">
             <div id="tvStaticOverlay" class="tv-static-overlay"></div>
-            <div id="tvMediaContainer" style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;">
-              <p class="tv-empty">Belum ada video yang diunggah.</p>
+            <video id="tvVideoEl" playsinline preload="metadata" hidden></video>
+            <p id="tvEmptyMsg" class="tv-empty">Belum ada video yang diunggah.</p>
+          </div>
+
+          <!-- Custom Video Seek & Playback Bar Below TV Screen -->
+          <div id="tvPlayerControls" class="tv-player-controls">
+            <div class="tv-seek-row">
+              <span id="tvTimeCurrent" class="tv-time">00:00</span>
+              <input id="tvSeekBar" class="tv-seek-bar" type="range" min="0" max="100" value="0" step="0.1" aria-label="Durasi video">
+              <span id="tvTimeTotal" class="tv-time">00:00</span>
+            </div>
+            <div class="tv-actions-row">
+              <div class="tv-playback-btns">
+                <button id="tvRewindBtn" class="tv-ctrl-btn" type="button" title="Mundur 10 detik">-10s</button>
+                <button id="tvPlayBtn" class="tv-ctrl-btn tv-play-main" type="button" aria-label="Putar atau jeda video">&#9654;</button>
+                <button id="tvForwardBtn" class="tv-ctrl-btn" type="button" title="Maju 10 detik">+10s</button>
+              </div>
+              <div class="tv-volume-wrap">
+                <button id="tvMuteBtn" class="tv-ctrl-btn" type="button" aria-label="Bisukan suara">&#128266;</button>
+                <input id="tvVolumeBar" class="tv-volume-bar" type="range" min="0" max="1" step="0.05" value="1" aria-label="Volume video">
+              </div>
             </div>
           </div>
+
           <div class="tv-controls-bar">
             <div class="tv-channel-info">
               <span class="tv-led" aria-hidden="true"></span>
@@ -144,7 +175,7 @@
       </div>
     </section>
 
-    <!-- 5. Interactive Gifts -->
+    <!-- 5. Interactive Gifts (Unbox Only, No Claim) -->
     <section class="airy-section" aria-labelledby="giftsHeading">
       <div class="section-header">
         <h2 id="giftsHeading" class="section-title">Kado Untukmu</h2>
@@ -156,14 +187,6 @@
       <p>Lumiere d'Amour &bull; <a href="dashboard.html">Kelola Konten</a></p>
     </footer>
   </main>
-
-  <!-- Floating Music Player -->
-  <button id="musicFab" class="music-fab" type="button" aria-label="Putar atau jeda musik latar" hidden>
-    <span class="vinyl-disc" aria-hidden="true"></span>
-    <span class="eq-bars" aria-hidden="true"><span></span><span></span><span></span></span>
-    <span id="musicLabel" class="music-label">Musik</span>
-  </button>
-  <audio id="bgAudio" loop preload="none"></audio>
 
   <script src="js/config.js"></script>
   <script src="js/app.js"></script>

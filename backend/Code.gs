@@ -483,10 +483,16 @@ function readSettingsMap_(sheet) {
   const map = {};
   if (!sheet || sheet.getLastRow() < 2) return map;
   const values = sheet.getRange(2, 1, sheet.getLastRow() - 1, 2).getValues();
+  const tz = Session.getScriptTimeZone() || 'Asia/Jakarta';
   values.forEach(function (row) {
     const key = String(row[0] || '').trim();
     if (key) {
-      map[key] = row[1] !== undefined && row[1] !== null ? String(row[1]) : '';
+      var raw = row[1];
+      if (raw instanceof Date) {
+        map[key] = Utilities.formatDate(raw, tz, 'yyyy-MM-dd');
+      } else {
+        map[key] = raw !== undefined && raw !== null ? String(raw) : '';
+      }
     }
   });
   return map;
@@ -500,7 +506,9 @@ function writeSettingsMap_(sheet, map) {
     sheet.getRange(2, 1, sheet.getLastRow() - 1, 2).clearContent();
   }
   if (rows.length > 0) {
-    sheet.getRange(2, 1, rows.length, 2).setValues(rows);
+    const range = sheet.getRange(2, 1, rows.length, 2);
+    range.setNumberFormat('@');
+    range.setValues(rows);
   }
 }
 
