@@ -46,6 +46,7 @@
   let currentVideoIdx = 0;
   let userPausedMusic = false;
   let hasMusicUrl = false;
+  const mediaBlobCache = {};
 
   document.addEventListener('DOMContentLoaded', init);
 
@@ -53,16 +54,17 @@
     renderAmbientDecorations();
     bindCoverAndMusic();
     bindTvControls();
+    bindCaptionModal();
 
     let progress = 8;
     setLoadingProgress(progress);
 
     const ticker = setInterval(() => {
       if (progress < 72) {
-        progress += Math.random() * 9 + 3;
+        progress += Math.random() * 8 + 3;
         setLoadingProgress(Math.min(72, Math.round(progress)));
       }
-    }, 180);
+    }, 200);
 
     if (!isApiConfigured()) {
       document.getElementById('configNotice').hidden = false;
@@ -77,10 +79,10 @@
     }
 
     clearInterval(ticker);
-    setLoadingProgress(85);
-    hydrateUI(appData);
+    setLoadingProgress(80);
+    await hydrateUI(appData);
 
-    // Preload main couple photo & first few images before revealing cover
+    setLoadingProgress(92);
     await preloadKeyAssets(appData);
     setLoadingProgress(100);
 
@@ -120,7 +122,7 @@
     return Promise.race([Promise.all(loaders), timeout]);
   }
 
-  function hydrateUI(data) {
+  async function hydrateUI(data) {
     const s = data.settings || {};
     const coupleName = s.couple_name || 'Sayangku';
 
@@ -139,12 +141,15 @@
       this.src = 'assets/placeholder-photo.svg';
     };
 
-    setupMusic(s.music_url);
     renderFloatingAmbientPhotos(data.floatingPhotos || []);
     renderBirthdayCalendar(s.birthday_date);
     buildScrapbook(data.scrapbook || []);
-    setupRetroTV(data.videos || []);
     renderGifts(data.gifts || []);
+
+    await Promise.all([
+      setupMusic(s.music_url),
+      setupRetroTV(data.videos || [])
+    ]);
   }
 
   /* ==========================================================================
@@ -203,7 +208,15 @@
     });
   }
 
-  function setupMusic(musicUrl) {
+  async function resolvePlayableMediaUrl(rawUrl) {
+    if (!rawUrl) return '';
+    if (mediaBlobCache[rawUrl]) return mediaBlobCache[rawUrl];
+    const resolved = await fetchDriveMediaBlobUrl(rawUrl);
+    mediaBlobCache[rawUrl] = resolved;
+    return resolved;
+  }
+
+  async function setupMusic(musicUrl) {
     const playerBox = document.getElementById('musicPlayer');
     const audio = document.getElementById('bgAudio');
     if (!musicUrl) {
@@ -214,7 +227,7 @@
     hasMusicUrl = true;
     audio.dataset.rawUrl = musicUrl;
     audio.dataset.fallbackTried = '';
-    audio.src = normalizeDriveMediaUrl(musicUrl, 'audio');
+    audio.src = await resolvePlayableMediaUrl(musicUrl);
     audio.load();
   }
 
@@ -429,6 +442,7 @@
 
     bindBookNavigation();
     syncBookState();
+    requestAnimationFrame(markOverflowingCaptions);
   }
 
   function renderSheetFace(face) {
@@ -447,11 +461,42 @@
         <img src="${escapeHtml(imgUrl)}" alt="${escapeHtml(e.caption || 'Kenangan')}" loading="lazy" onerror="this.src='assets/placeholder-photo.svg'">
       </div>
       <div class="sheet-meta">
-        <span class="sheet-date">${escapeHtml(e.date_label || '')}</span>
+        ${e.date_label ? `<span class="sheet-date">${escapeHtml(e.date_label)}</span>` : ''}
         <p class="sheet-caption">${escapeHtml(e.caption || '')}</p>
-        <div class="sheet-page-num">Hal. ${face.pageNum}</div>
+        <button class="read-more-btn" type="button" hidden data-img="${escapeHtml(imgUrl)}" data-date="${escapeHtml(e.date_label || '')}" data-caption="${escapeHtml(e.caption || '')}">Baca selengkapnya</button>
       </div>
     `;
+  }
+
+  function markOverflowingCaptions() {
+    document.querySelectorAll('.sheet-meta').forEach((meta) => {
+      const cap = meta.querySelector('.sheet-caption');
+      const btn = meta.querySelector('.read-more-btn');
+      if (!cap || !btn) return;
+      if (cap.scrollHeight > cap.clientHeight + 2) {
+        btn.hidden = false;
+        btn.onclick = (ev) => {
+          ev.stopPropagation();
+          openCaptionModal(btn.dataset.img, btn.dataset.date, btn.dataset.caption);
+        };
+      }
+    });
+  }
+
+  function bindCaptionModal() {
+    const modal = document.getElementById('captionModal');
+    const closeBtn = document.getElementById('closeCaptionModal');
+    closeBtn.addEventListener('click', () => { modal.hidden = true; });
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) modal.hidden = true;
+    });
+  }
+
+  function openCaptionModal(imgUrl, dateLabel, caption) {
+    document.getElementById('modalPhoto').src = imgUrl || 'assets/placeholder-photo.svg';
+    document.getElementById('modalDateLabel').textContent = dateLabel || '';
+    document.getElementById('modalCaptionText').textContent = caption || '';
+    document.getElementById('captionModal').hidden = false;
   }
 
   function syncBookState() {
@@ -508,7 +553,7 @@
   /* ==========================================================================
      Retro-Modern Television (Custom Video Player, No Drive Popup/Iframe)
      ========================================================================== */
-  function setupRetroTV(videos) {
+  async function setupRetroTV(videos) {
     const prevBtn = document.getElementById('tvPrevBtn');
     const nextBtn = document.getElementById('tvNextBtn');
     const videoEl = document.getElementById('tvVideoEl');
@@ -537,20 +582,20 @@
     prevBtn.onclick = () => switchTvChannel(videos, (currentVideoIdx - 1 + videos.length) % videos.length);
     nextBtn.onclick = () => switchTvChannel(videos, (currentVideoIdx + 1) % videos.length);
 
-    renderTvChannel(videos[0], 0);
+    await renderTvChannel(videos[0], 0);
   }
 
   function switchTvChannel(videos, nextIdx) {
     const staticOverlay = document.getElementById('tvStaticOverlay');
     staticOverlay.classList.add('active');
-    setTimeout(() => {
+    setTimeout(async () => {
       currentVideoIdx = nextIdx;
-      renderTvChannel(videos[nextIdx], nextIdx);
+      await renderTvChannel(videos[nextIdx], nextIdx);
       setTimeout(() => staticOverlay.classList.remove('active'), 180);
     }, 220);
   }
 
-  function renderTvChannel(video, idx) {
+  async function renderTvChannel(video, idx) {
     const videoEl = document.getElementById('tvVideoEl');
     const chBadge = document.getElementById('tvChBadge');
     const titleEl = document.getElementById('tvVideoTitle');
@@ -563,7 +608,7 @@
     const rawUrl = video.video_url || '';
     videoEl.dataset.rawUrl = rawUrl;
     videoEl.dataset.fallbackTried = '';
-    videoEl.src = normalizeDriveMediaUrl(rawUrl, 'video');
+    videoEl.src = await resolvePlayableMediaUrl(rawUrl);
     videoEl.load();
 
     document.getElementById('tvSeekBar').value = 0;

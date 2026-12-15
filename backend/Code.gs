@@ -72,6 +72,10 @@ function doGet(e) {
       return jsonResponse_('success', getAllData_(), 'Data berhasil dimuat');
     }
 
+    if (action === 'getMediaData') {
+      return handleGetMediaData_(e && e.parameter ? e.parameter.id : '');
+    }
+
     if (action === 'ping') {
       return jsonResponse_('success', { ok: true, timestamp: new Date().toISOString() }, 'API aktif');
     }
@@ -254,6 +258,31 @@ function handleSaveSettings_(payload) {
     return jsonResponse_('success', getAllData_().settings, 'Pengaturan berhasil disimpan');
   } finally {
     lock.releaseLock();
+  }
+}
+
+function handleGetMediaData_(fileId) {
+  const cleanId = String(fileId || '').trim();
+  if (!cleanId) {
+    return jsonResponse_('error', null, 'File ID wajib diisi');
+  }
+
+  try {
+    const file = DriveApp.getFileById(cleanId);
+    const blob = file.getBlob();
+    const bytes = blob.getBytes();
+
+    // Batas aman respons JSON Apps Script (~20MB raw)
+    if (bytes.length > 20 * 1024 * 1024) {
+      return jsonResponse_('error', null, 'FILE_TOO_LARGE');
+    }
+
+    return jsonResponse_('success', {
+      mimeType: blob.getContentType() || 'application/octet-stream',
+      base64: Utilities.base64Encode(bytes)
+    }, 'Media berhasil dimuat');
+  } catch (err) {
+    return jsonResponse_('error', null, err.message || 'Gagal membaca file Drive');
   }
 }
 
