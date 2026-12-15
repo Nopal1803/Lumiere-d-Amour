@@ -3,7 +3,7 @@
  * Ganti APPS_SCRIPT_URL dengan URL Web App hasil deploy Code.gs
  */
 const LUMIERE_CONFIG = {
-  APPS_SCRIPT_URL: 'https://script.google.com/macros/s/AKfycbyewqhMQz2VMa4i9t51zu4rRPF6hJoXExukt9ElwapgFo85FnrbmjhJt4Y2h0JlMzjLLg/exec',
+  APPS_SCRIPT_URL: 'PASTE_YOUR_GOOGLE_APPS_SCRIPT_WEB_APP_URL_HERE',
   APP_NAME: "Lumiere d'Amour",
   TOKEN_STORAGE_KEY: 'lumiere_admin_token'
 };
@@ -18,27 +18,62 @@ function isApiConfigured() {
 /**
  * Mengubah URL Google Drive biasa menjadi URL direct/embed yang bisa diputar di browser
  */
-function normalizeDriveMediaUrl(url, type) {
+function extractDriveFileId(url) {
   if (!url) return '';
   const raw = String(url).trim();
-
-  // Ekstrak File ID dari berbagai format link Google Drive
+  if (!raw.includes('drive.google.com') && !raw.includes('docs.google.com')) {
+    return '';
+  }
   const match =
     raw.match(/\/file\/d\/([a-zA-Z0-9_-]+)/) ||
     raw.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+  return match ? match[1] : '';
+}
 
-  if (!match || !raw.includes('drive.google.com')) {
-    return raw;
-  }
+function normalizeDriveMediaUrl(url, type) {
+  if (!url) return '';
+  const raw = String(url).trim();
+  const fileId = extractDriveFileId(raw);
+  if (!fileId) return raw;
 
-  const fileId = match[1];
   if (type === 'image') {
     return `https://drive.google.com/thumbnail?id=${fileId}&sz=w1600`;
   }
-  if (type === 'video_preview') {
-    return `https://drive.google.com/file/d/${fileId}/preview`;
-  }
   return `https://drive.google.com/uc?export=download&id=${fileId}`;
+}
+
+async function fetchDriveMediaBlobUrl(url, timeoutMs = 10000) {
+  const fileId = extractDriveFileId(url);
+  if (!fileId || !isApiConfigured()) {
+    return normalizeDriveMediaUrl(url, 'video');
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const endpoint = `${LUMIERE_CONFIG.APPS_SCRIPT_URL}?action=getMediaData&id=${encodeURIComponent(fileId)}`;
+    const res = await fetch(endpoint, {
+      method: 'GET',
+      redirect: 'follow',
+      signal: controller.signal
+    });
+    const json = await res.json();
+    if (json.status === 'success' && json.data && json.data.base64) {
+      const bin = atob(json.data.base64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) {
+        bytes[i] = bin.charCodeAt(i);
+      }
+      const blob = new Blob([bytes], { type: json.data.mimeType || 'application/octet-stream' });
+      return URL.createObjectURL(blob);
+    }
+  } catch (_) {
+    // Fallback to direct Drive URL on timeout or error
+  } finally {
+    clearTimeout(timer);
+  }
+  return normalizeDriveMediaUrl(url, 'video');
 }
 
 function isDriveUrl(url) {

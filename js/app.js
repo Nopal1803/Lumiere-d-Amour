@@ -146,9 +146,13 @@
     buildScrapbook(data.scrapbook || []);
     renderGifts(data.gifts || []);
 
-    await Promise.all([
+    // Muat video TV di background agar loading screen tidak tersangkut
+    setupRetroTV(data.videos || []);
+
+    // Tunggu musik maksimal 4 detik agar loading screen tetap cepat
+    await Promise.race([
       setupMusic(s.music_url),
-      setupRetroTV(data.videos || [])
+      new Promise((resolve) => setTimeout(resolve, 4000))
     ]);
   }
 
@@ -208,10 +212,10 @@
     });
   }
 
-  async function resolvePlayableMediaUrl(rawUrl) {
+  async function resolvePlayableMediaUrl(rawUrl, timeoutMs = 10000) {
     if (!rawUrl) return '';
     if (mediaBlobCache[rawUrl]) return mediaBlobCache[rawUrl];
-    const resolved = await fetchDriveMediaBlobUrl(rawUrl);
+    const resolved = await fetchDriveMediaBlobUrl(rawUrl, timeoutMs);
     mediaBlobCache[rawUrl] = resolved;
     return resolved;
   }
@@ -227,7 +231,7 @@
     hasMusicUrl = true;
     audio.dataset.rawUrl = musicUrl;
     audio.dataset.fallbackTried = '';
-    audio.src = await resolvePlayableMediaUrl(musicUrl);
+    audio.src = await resolvePlayableMediaUrl(musicUrl, 8000);
     audio.load();
   }
 
@@ -602,14 +606,15 @@
     const descEl = document.getElementById('tvVideoDesc');
 
     chBadge.textContent = `CH ${String(idx + 1).padStart(2, '0')}`;
-    titleEl.textContent = video.title || `Saluran ${idx + 1}`;
+    titleEl.textContent = (video.title || `Saluran ${idx + 1}`) + ' (Memuat...)';
     descEl.textContent = video.description || '';
 
     const rawUrl = video.video_url || '';
     videoEl.dataset.rawUrl = rawUrl;
     videoEl.dataset.fallbackTried = '';
-    videoEl.src = await resolvePlayableMediaUrl(rawUrl);
+    videoEl.src = await resolvePlayableMediaUrl(rawUrl, 15000);
     videoEl.load();
+    titleEl.textContent = video.title || `Saluran ${idx + 1}`;
 
     document.getElementById('tvSeekBar').value = 0;
     document.getElementById('tvTimeCurrent').textContent = '00:00';
