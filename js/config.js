@@ -3,7 +3,7 @@
  * Ganti APPS_SCRIPT_URL dengan URL Web App hasil deploy Code.gs
  */
 const LUMIERE_CONFIG = {
-  APPS_SCRIPT_URL: 'https://script.google.com/macros/s/AKfycbyewqhMQz2VMa4i9t51zu4rRPF6hJoXExukt9ElwapgFo85FnrbmjhJt4Y2h0JlMzjLLg/exec',
+  APPS_SCRIPT_URL: 'PASTE_YOUR_GOOGLE_APPS_SCRIPT_WEB_APP_URL_HERE',
   APP_NAME: "Lumiere d'Amour",
   TOKEN_STORAGE_KEY: 'lumiere_admin_token'
 };
@@ -39,10 +39,10 @@ function normalizeDriveMediaUrl(url, type) {
   if (type === 'image') {
     return `https://drive.google.com/thumbnail?id=${fileId}&sz=w1600`;
   }
-  return `https://drive.google.com/uc?export=download&id=${fileId}`;
+  return `https://drive.usercontent.google.com/download?id=${fileId}&export=download&confirm=t`;
 }
 
-async function fetchDriveMediaBlobUrl(url, timeoutMs = 10000) {
+async function fetchDriveMediaBlobUrl(url, timeoutMs = 25000) {
   const fileId = extractDriveFileId(url);
   if (!fileId || !isApiConfigured()) {
     return normalizeDriveMediaUrl(url, 'video');
@@ -69,7 +69,7 @@ async function fetchDriveMediaBlobUrl(url, timeoutMs = 10000) {
       return URL.createObjectURL(blob);
     }
   } catch (_) {
-    // Fallback to direct Drive URL on timeout or error
+    // Fallback to usercontent download URL
   } finally {
     clearTimeout(timer);
   }

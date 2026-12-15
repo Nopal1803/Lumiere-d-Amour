@@ -46,6 +46,7 @@
   let currentVideoIdx = 0;
   let userPausedMusic = false;
   let hasMusicUrl = false;
+  let coverOpened = false;
   const mediaBlobCache = {};
 
   document.addEventListener('DOMContentLoaded', init);
@@ -149,10 +150,10 @@
     // Muat video TV di background agar loading screen tidak tersangkut
     setupRetroTV(data.videos || []);
 
-    // Tunggu musik maksimal 4 detik agar loading screen tetap cepat
+    // Tunggu musik maksimal 8 detik agar siap saat cover dibuka
     await Promise.race([
       setupMusic(s.music_url),
-      new Promise((resolve) => setTimeout(resolve, 4000))
+      new Promise((resolve) => setTimeout(resolve, 8000))
     ]);
   }
 
@@ -167,17 +168,20 @@
     const audio = document.getElementById('bgAudio');
 
     openBtn.addEventListener('click', () => {
+      coverOpened = true;
       cover.classList.add('opened');
       document.body.classList.remove('cover-locked');
       launchConfetti();
 
       if (hasMusicUrl && !userPausedMusic) {
         playerBox.hidden = false;
-        audio.play().then(() => {
-          syncMusicUI(true);
-        }).catch(() => {
-          syncMusicUI(false);
-        });
+        if (audio.src) {
+          audio.play().then(() => {
+            syncMusicUI(true);
+          }).catch(() => {
+            syncMusicUI(false);
+          });
+        }
       }
     });
 
@@ -231,8 +235,13 @@
     hasMusicUrl = true;
     audio.dataset.rawUrl = musicUrl;
     audio.dataset.fallbackTried = '';
-    audio.src = await resolvePlayableMediaUrl(musicUrl, 8000);
+    audio.src = await resolvePlayableMediaUrl(musicUrl, 20000);
     audio.load();
+
+    if (coverOpened && !userPausedMusic) {
+      playerBox.hidden = false;
+      audio.play().then(() => syncMusicUI(true)).catch(() => syncMusicUI(false));
+    }
   }
 
   function syncMusicUI(isPlaying) {
@@ -460,16 +469,30 @@
     }
     const e = face.entry;
     const imgUrl = e.image_url ? normalizeDriveMediaUrl(e.image_url, 'image') : 'assets/placeholder-photo.svg';
+    const cleanDateLabel = formatLabelDate(e.date_label);
     return `
       <div class="sheet-photo-box">
         <img src="${escapeHtml(imgUrl)}" alt="${escapeHtml(e.caption || 'Kenangan')}" loading="lazy" onerror="this.src='assets/placeholder-photo.svg'">
       </div>
       <div class="sheet-meta">
-        ${e.date_label ? `<span class="sheet-date">${escapeHtml(e.date_label)}</span>` : ''}
+        ${cleanDateLabel ? `<span class="sheet-date">${escapeHtml(cleanDateLabel)}</span>` : ''}
         <p class="sheet-caption">${escapeHtml(e.caption || '')}</p>
-        <button class="read-more-btn" type="button" hidden data-img="${escapeHtml(imgUrl)}" data-date="${escapeHtml(e.date_label || '')}" data-caption="${escapeHtml(e.caption || '')}">Baca selengkapnya</button>
+        <button class="read-more-btn" type="button" hidden data-img="${escapeHtml(imgUrl)}" data-date="${escapeHtml(cleanDateLabel)}" data-caption="${escapeHtml(e.caption || '')}">Baca selengkapnya</button>
       </div>
     `;
+  }
+
+  function formatLabelDate(val) {
+    if (!val) return '';
+    const str = String(val).trim();
+    if (/GMT[+-]|^\w{3}\s\w{3}\s\d{1,2}\s\d{4}/.test(str)) {
+      const ts = Date.parse(str);
+      if (!Number.isNaN(ts)) {
+        const d = new Date(ts);
+        return `${d.getDate()} ${MONTH_NAMES[d.getMonth()].slice(0, 3)} ${d.getFullYear()}`;
+      }
+    }
+    return str;
   }
 
   function markOverflowingCaptions() {
@@ -612,7 +635,7 @@
     const rawUrl = video.video_url || '';
     videoEl.dataset.rawUrl = rawUrl;
     videoEl.dataset.fallbackTried = '';
-    videoEl.src = await resolvePlayableMediaUrl(rawUrl, 15000);
+    videoEl.src = await resolvePlayableMediaUrl(rawUrl, 30000);
     videoEl.load();
     titleEl.textContent = video.title || `Saluran ${idx + 1}`;
 

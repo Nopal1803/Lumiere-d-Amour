@@ -545,6 +545,7 @@ function readRowsAsObjects_(sheet, sortField) {
   if (!sheet || sheet.getLastRow() < 2) return [];
   const data = sheet.getDataRange().getValues();
   const headers = data[0];
+  const tz = Session.getScriptTimeZone() || 'Asia/Jakarta';
   const results = [];
 
   for (var i = 1; i < data.length; i++) {
@@ -558,6 +559,10 @@ function readRowsAsObjects_(sheet, sortField) {
         obj[h] = val === true || String(val).toUpperCase() === 'TRUE';
       } else if (h === 'order' || h === 'page_order') {
         obj[h] = Number(val) || i;
+      } else if (val instanceof Date) {
+        obj[h] = h === 'created_at'
+          ? val.toISOString()
+          : Utilities.formatDate(val, tz, 'dd MMM yyyy');
       } else {
         obj[h] = val !== undefined && val !== null ? String(val) : '';
       }
