@@ -3,7 +3,7 @@
  * Ganti APPS_SCRIPT_URL dengan URL Web App hasil deploy Code.gs
  */
 const LUMIERE_CONFIG = {
-  APPS_SCRIPT_URL: 'PASTE_YOUR_GOOGLE_APPS_SCRIPT_WEB_APP_URL_HERE',
+  APPS_SCRIPT_URL: 'https://script.google.com/macros/s/AKfycbyewqhMQz2VMa4i9t51zu4rRPF6hJoXExukt9ElwapgFo85FnrbmjhJt4Y2h0JlMzjLLg/exec',
   APP_NAME: "Lumiere d'Amour",
   TOKEN_STORAGE_KEY: 'lumiere_admin_token'
 };
