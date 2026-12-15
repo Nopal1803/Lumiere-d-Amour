@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lumiere d'Amour — Happy Birthday</title>
+  <meta name="description" content="Website ucapan ulang tahun interaktif penuh kenangan dan doa spesial.">
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Playfair+Display:ital,wght@0,600;0,700;1,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body class="cover-locked">
+
+  <!-- Ambient Background Layer (pointer-events: none) -->
+  <div id="ambientLayer" class="ambient-layer" aria-hidden="true"></div>
+  <canvas id="confettiCanvas" aria-hidden="true"></canvas>
+
+  <!-- Cover Screen (Layar Pembuka 100dvh) -->
+  <section id="coverScreen" class="cover-screen" aria-label="Layar Pembuka Ucapan">
+    <div class="cover-card">
+      <span id="coverDateBadge" class="cover-badge">Special Day</span>
+      <h1 id="coverTitle" class="cover-title">Happy Birthday</h1>
+      <p id="coverCoupleName" class="cover-couple">Sayangku</p>
+      <p id="coverSubtitle" class="cover-subtitle">Ada beberapa foto, video, dan titipan kado yang kukumpulkan buat kamu.</p>
+      <button id="openGreetingBtn" class="btn-romantic" type="button">
+        <span>Buka Ucapan</span>
+        <span aria-hidden="true">&#10084;</span>
+      </button>
+    </div>
+  </section>
+
+  <!-- Main Content -->
+  <main class="page-shell">
+    <div id="configNotice" class="config-notice" hidden>
+      Mode pratinjau aktif. Hubungkan URL Google Apps Script di <code>frontend/js/config.js</code> untuk memuat data live.
+    </div>
+
+    <!-- 1. Main Greeting & Couple Photo -->
+    <section class="airy-section hero-greeting" aria-labelledby="heroHeading">
+      <div class="couple-frame">
+        <img id="mainCouplePhoto" src="assets/placeholder-photo.svg" alt="Foto Pasangan">
+      </div>
+      <h2 id="heroHeading" class="hero-title">Happy Birthday, <span id="heroCoupleName">Sayangku</span></h2>
+      <p id="heroOpeningText" class="hero-opening"></p>
+      <div id="mainPrayerBox" class="prayer-box"></div>
+    </section>
+
+    <!-- 2. Birthday Calendar & Countdown -->
+    <section class="airy-section" aria-labelledby="calendarHeading">
+      <div class="section-header">
+        <h2 id="calendarHeading" class="section-title">Tanggal Spesial</h2>
+      </div>
+      <div class="calendar-wrap">
+        <div class="calendar-card">
+          <div class="calendar-head">
+            <span id="calMonthName" class="calendar-month">Desember</span>
+            <span id="calYearNum" class="calendar-year">2026</span>
+          </div>
+          <div class="calendar-weekdays">
+            <span>Min</span><span>Sen</span><span>Sel</span><span>Rab</span><span>Kam</span><span>Jum</span><span>Sab</span>
+          </div>
+          <div id="calendarDays" class="calendar-days"></div>
+        </div>
+        <div class="countdown-panel">
+          <p id="countdownLabel" class="countdown-label">Menuju Hari Ulang Tahun</p>
+          <div class="countdown-grid">
+            <div class="countdown-cell">
+              <span id="cdDays" class="countdown-num">0</span>
+              <span class="countdown-unit">Hari</span>
+            </div>
+            <div class="countdown-cell">
+              <span id="cdHours" class="countdown-num">0</span>
+              <span class="countdown-unit">Jam</span>
+            </div>
+            <div class="countdown-cell">
+              <span id="cdMinutes" class="countdown-num">0</span>
+              <span class="countdown-unit">Menit</span>
+            </div>
+            <div class="countdown-cell">
+              <span id="cdSeconds" class="countdown-num">0</span>
+              <span class="countdown-unit">Detik</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. 3D Double-Sided Hardcover Scrapbook -->
+    <section class="airy-section" aria-labelledby="scrapbookHeading">
+      <div class="section-header">
+        <h2 id="scrapbookHeading" class="section-title">Album Kita</h2>
+      </div>
+      <div class="book-stage">
+        <div class="hardcover-book">
+          <span class="book-corner tl" aria-hidden="true"></span>
+          <span class="book-corner tr" aria-hidden="true"></span>
+          <span class="book-corner bl" aria-hidden="true"></span>
+          <span class="book-corner br" aria-hidden="true"></span>
+          <span class="book-ribbon" aria-hidden="true"></span>
+          <div id="bookPagesWrapper" class="book-pages-wrapper">
+            <div class="book-left-base">
+              <p class="font-display" style="font-size:1.15rem;color:#3B1328;">Lumiere d'Amour</p>
+              <p class="font-hand" style="font-size:1.1rem;color:#7E4863;margin-top:0.35rem;">Klik halaman kanan untuk membuka buku</p>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="book-controls">
+        <button id="bookPrevBtn" class="btn-ghost" type="button">&larr; Sebelumnya</button>
+        <span id="bookIndicator" class="book-indicator">Sampul</span>
+        <button id="bookNextBtn" class="btn-ghost" type="button">Berikutnya &rarr;</button>
+      </div>
+    </section>
+
+    <!-- 4. Retro-Modern TV Video Gallery -->
+    <section class="airy-section" aria-labelledby="tvHeading">
+      <div class="section-header">
+        <h2 id="tvHeading" class="section-title">Televisi Mini</h2>
+      </div>
+      <div class="tv-wrapper">
+        <div class="tv-antenna" aria-hidden="true"></div>
+        <div class="tv-cabinet">
+          <div id="tvScreenBezel" class="tv-screen-bezel">
+            <div id="tvStaticOverlay" class="tv-static-overlay"></div>
+            <div id="tvMediaContainer" style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;">
+              <p class="tv-empty">Belum ada video yang diunggah.</p>
+            </div>
+          </div>
+          <div class="tv-controls-bar">
+            <div class="tv-channel-info">
+              <span class="tv-led" aria-hidden="true"></span>
+              <span id="tvChBadge" class="tv-ch-badge">CH 01</span>
+              <span id="tvVideoTitle" class="tv-video-title">Belum ada siaran</span>
+            </div>
+            <div class="tv-nav-btns">
+              <button id="tvPrevBtn" class="btn-ghost" type="button">Prev CH</button>
+              <button id="tvNextBtn" class="btn-ghost" type="button">Next CH</button>
+            </div>
+          </div>
+          <p id="tvVideoDesc" class="tv-video-desc"></p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. Interactive Gifts -->
+    <section class="airy-section" aria-labelledby="giftsHeading">
+      <div class="section-header">
+        <h2 id="giftsHeading" class="section-title">Kado Untukmu</h2>
+      </div>
+      <div id="giftsGrid" class="gifts-grid"></div>
+    </section>
+
+    <footer class="site-footer">
+      <p>Lumiere d'Amour &bull; <a href="dashboard.html">Kelola Konten</a></p>
+    </footer>
+  </main>
+
+  <!-- Floating Music Player -->
+  <button id="musicFab" class="music-fab" type="button" aria-label="Putar atau jeda musik latar" hidden>
+    <span class="vinyl-disc" aria-hidden="true"></span>
+    <span class="eq-bars" aria-hidden="true"><span></span><span></span><span></span></span>
+    <span id="musicLabel" class="music-label">Musik</span>
+  </button>
+  <audio id="bgAudio" loop preload="none"></audio>
+
+  <script src="js/config.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
