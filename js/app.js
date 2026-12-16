@@ -655,28 +655,75 @@
     }, 220);
   }
 
-  function renderTvChannel(video, idx) {
+  let tvLoadToken = 0;
+
+  async function renderTvChannel(video, idx) {
     const videoEl = document.getElementById('tvVideoEl');
     const centerPlay = document.getElementById('tvCenterPlay');
     const chBadge = document.getElementById('tvChBadge');
     const titleEl = document.getElementById('tvVideoTitle');
     const descEl = document.getElementById('tvVideoDesc');
+    const emptyMsg = document.getElementById('tvEmptyMsg');
+
+    const loadToken = ++tvLoadToken;
 
     chBadge.textContent = `CH ${String(idx + 1).padStart(2, '0')}`;
     titleEl.textContent = video.title || `Saluran ${idx + 1}`;
     descEl.textContent = video.description || '';
 
-    const rawUrl = video.video_url || '';
-    videoEl.dataset.rawUrl = rawUrl;
-    videoEl.dataset.fallbackTried = '';
-    videoEl.src = normalizeDriveMediaUrl(rawUrl, 'video');
+    // Reset player state
+    videoEl.pause();
+    videoEl.removeAttribute('src');
     videoEl.load();
-
     centerPlay.hidden = false;
     document.getElementById('tvSeekBar').value = 0;
     document.getElementById('tvTimeCurrent').textContent = '00:00';
     document.getElementById('tvTimeTotal').textContent = '00:00';
     document.getElementById('tvPlayBtn').innerHTML = '&#9654;';
+
+    const rawUrl = video.video_url || '';
+    videoEl.dataset.rawUrl = rawUrl;
+    videoEl.dataset.fallbackTried = '';
+    videoEl.dataset.loadToken = String(loadToken);
+
+    if (!rawUrl) {
+      videoEl.hidden = true;
+      centerPlay.hidden = true;
+      emptyMsg.hidden = false;
+      emptyMsg.textContent = 'Video ini belum memiliki tautan.';
+      return;
+    }
+
+    // Show loading state while resolving the playable source
+    videoEl.hidden = true;
+    centerPlay.hidden = true;
+    emptyMsg.hidden = false;
+    emptyMsg.textContent = 'Memuat video...';
+
+    let resolvedUrl = '';
+    try {
+      resolvedUrl = await resolvePlayableMediaUrl(rawUrl, 45000);
+    } catch (_) {
+      resolvedUrl = normalizeDriveMediaUrl(rawUrl, 'video');
+    }
+
+    // Ignore stale loads (user switched channel quickly)
+    if (loadToken !== tvLoadToken) return;
+
+    if (!resolvedUrl) {
+      videoEl.hidden = true;
+      centerPlay.hidden = true;
+      emptyMsg.hidden = false;
+      emptyMsg.textContent = 'Video tidak bisa dimuat.';
+      return;
+    }
+
+    emptyMsg.hidden = true;
+    emptyMsg.textContent = 'Belum ada video yang diunggah.';
+    videoEl.hidden = false;
+    centerPlay.hidden = false;
+    videoEl.src = resolvedUrl;
+    videoEl.load();
   }
 
   function bindTvControls() {
@@ -763,8 +810,19 @@
       if (videoEl.dataset.fallbackTried) return;
       const raw = videoEl.dataset.rawUrl || '';
       const fileId = extractDriveFileId(raw);
-      if (fileId) {
-        videoEl.dataset.fallbackTried = '1';
+      if (!fileId) return;
+
+      // First fallback: Google Drive download endpoint
+      if (videoEl.dataset.fallbackTried !== 'download') {
+        videoEl.dataset.fallbackTried = 'download';
+        videoEl.src = `https://drive.usercontent.google.com/download?id=${fileId}&export=download&confirm=t`;
+        videoEl.load();
+        return;
+      }
+
+      // Last fallback: docs.google.com/uc (may still fail in some browsers due to ORB)
+      if (videoEl.dataset.fallbackTried !== 'docs') {
+        videoEl.dataset.fallbackTried = 'docs';
         videoEl.src = `https://docs.google.com/uc?export=open&id=${fileId}`;
         videoEl.load();
       }
