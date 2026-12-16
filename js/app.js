@@ -56,6 +56,7 @@
     bindCoverAndMusic();
     bindTvControls();
     bindCaptionModal();
+    initScrollAnimations();
 
     let progress = 8;
     setLoadingProgress(progress);
@@ -147,14 +148,34 @@
     buildScrapbook(data.scrapbook || []);
     renderGifts(data.gifts || []);
 
-    // Muat video TV di background agar loading screen tidak tersangkut
+    // TV langsung siap streaming sesuai koneksi tanpa memblokir loading
     setupRetroTV(data.videos || []);
 
-    // Tunggu musik maksimal 8 detik agar siap saat cover dibuka
+    // Tunggu musik maksimal 5 detik agar siap saat cover dibuka
     await Promise.race([
       setupMusic(s.music_url),
-      new Promise((resolve) => setTimeout(resolve, 8000))
+      new Promise((resolve) => setTimeout(resolve, 5000))
     ]);
+  }
+
+  function initScrollAnimations() {
+    const sections = document.querySelectorAll('.airy-section');
+    if (!('IntersectionObserver' in window)) {
+      sections.forEach((s) => s.classList.add('in-view'));
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('in-view');
+            observer.unobserve(entry.target);
+          }
+        });
+      },
+      { threshold: 0.1 }
+    );
+    sections.forEach((s) => observer.observe(s));
   }
 
   /* ==========================================================================
@@ -287,42 +308,42 @@
       layer.appendChild(el);
     });
 
-    for (let i = 0; i < 34; i++) {
+    for (let i = 0; i < 24; i++) {
       const star = document.createElement('div');
       star.className = 'twinkle-star';
       star.style.left = `${(i * 29 + 5) % 97}%`;
       star.style.top = `${(i * 19 + 4) % 95}%`;
-      star.style.setProperty('--dur', `${2.1 + (i % 4) * 0.8}s`);
+      star.style.setProperty('--dur', `${2.4 + (i % 4) * 0.8}s`);
       star.style.animationDelay = `${(i % 6) * 0.5}s`;
       layer.appendChild(star);
     }
 
     const symbols = ['♥', '✿', '❀', '♥', '♡'];
     const symColors = ['#FF5C93', '#FF9EBB', '#F4C2C2', '#C77DFF'];
-    for (let i = 0; i < 18; i++) {
+    for (let i = 0; i < 12; i++) {
       const petal = document.createElement('span');
       petal.className = 'floating-petal';
       petal.textContent = symbols[i % symbols.length];
-      petal.style.left = `${(i * 6 + 3) % 95}%`;
+      petal.style.left = `${(i * 8 + 4) % 94}%`;
       petal.style.setProperty('--color', symColors[i % symColors.length]);
-      petal.style.setProperty('--dur', `${12 + (i % 5) * 2.5}s`);
-      petal.style.setProperty('--drift', `${i % 2 === 0 ? 48 : -48}px`);
-      petal.style.setProperty('--size', `${13 + (i % 3) * 5}px`);
-      petal.style.animationDelay = `${i * 0.85}s`;
+      petal.style.setProperty('--dur', `${14 + (i % 4) * 2.5}s`);
+      petal.style.setProperty('--drift', `${i % 2 === 0 ? 42 : -42}px`);
+      petal.style.setProperty('--size', `${13 + (i % 3) * 4}px`);
+      petal.style.animationDelay = `${i * 1.1}s`;
       layer.appendChild(petal);
     }
 
     const sprinkleColors = ['#FF5C93', '#FF9EBB', '#C77DFF', '#F4C2C2', '#FFF5F8'];
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < 12; i++) {
       const sp = document.createElement('span');
       sp.className = 'floating-sprinkle';
-      sp.style.left = `${(i * 13 + 2) % 96}%`;
+      sp.style.left = `${(i * 13 + 3) % 95}%`;
       sp.style.setProperty('--color', sprinkleColors[i % sprinkleColors.length]);
       sp.style.setProperty('--w', `${4 + (i % 3)}px`);
-      sp.style.setProperty('--h', `${9 + (i % 4) * 2}px`);
-      sp.style.setProperty('--dur', `${10 + (i % 5) * 2}s`);
-      sp.style.setProperty('--drift', `${i % 2 === 0 ? 35 : -35}px`);
-      sp.style.animationDelay = `${i * 0.65}s`;
+      sp.style.setProperty('--h', `${9 + (i % 3) * 2}px`);
+      sp.style.setProperty('--dur', `${11 + (i % 4) * 2}s`);
+      sp.style.setProperty('--drift', `${i % 2 === 0 ? 30 : -30}px`);
+      sp.style.animationDelay = `${i * 0.9}s`;
       layer.appendChild(sp);
     }
   }
@@ -331,15 +352,24 @@
     const layer = document.getElementById('ambientLayer');
     layer.querySelectorAll('.floating-polaroid').forEach((el) => el.remove());
 
+    const dirs = ['dir-up', 'dir-down', 'dir-right', 'dir-left'];
+
     floatingPhotos.forEach((item, index) => {
+      const dir = dirs[Math.floor(Math.random() * dirs.length)];
       const card = document.createElement('div');
-      card.className = 'floating-polaroid';
-      card.style.left = `${(index * 19 + 6) % 82}%`;
-      card.style.setProperty('--dur', `${19 + (index % 4) * 3}s`);
-      card.style.setProperty('--drift', `${index % 2 === 0 ? 28 : -28}px`);
-      card.style.setProperty('--rot-start', `${index % 2 === 0 ? -9 : 8}deg`);
-      card.style.setProperty('--rot-mid', `${index % 2 === 0 ? 7 : -7}deg`);
-      card.style.animationDelay = `${index * 2.6}s`;
+      card.className = `floating-polaroid ${dir}`;
+
+      if (dir === 'dir-up' || dir === 'dir-down') {
+        card.style.left = `${Math.floor(Math.random() * 80) + 4}%`;
+      } else {
+        card.style.top = `${Math.floor(Math.random() * 78) + 6}%`;
+      }
+
+      card.style.setProperty('--dur', `${18 + Math.floor(Math.random() * 8)}s`);
+      card.style.setProperty('--drift', `${(Math.random() > 0.5 ? 1 : -1) * (18 + Math.floor(Math.random() * 24))}px`);
+      card.style.setProperty('--rot-start', `${Math.floor(Math.random() * 18) - 9}deg`);
+      card.style.setProperty('--rot-end', `${Math.floor(Math.random() * 18) - 9}deg`);
+      card.style.animationDelay = `${(index * 2.2) + Math.random() * 1.5}s`;
 
       const imgUrl = item.image_url
         ? normalizeDriveMediaUrl(item.image_url, 'image')
@@ -580,10 +610,11 @@
   /* ==========================================================================
      Retro-Modern Television (Custom Video Player, No Drive Popup/Iframe)
      ========================================================================== */
-  async function setupRetroTV(videos) {
+  function setupRetroTV(videos) {
     const prevBtn = document.getElementById('tvPrevBtn');
     const nextBtn = document.getElementById('tvNextBtn');
     const videoEl = document.getElementById('tvVideoEl');
+    const centerPlay = document.getElementById('tvCenterPlay');
     const emptyMsg = document.getElementById('tvEmptyMsg');
     const controlsWrap = document.getElementById('tvPlayerControls');
 
@@ -591,6 +622,7 @@
       prevBtn.disabled = true;
       nextBtn.disabled = true;
       videoEl.hidden = true;
+      centerPlay.hidden = true;
       emptyMsg.hidden = false;
       controlsWrap.style.opacity = '0.45';
       controlsWrap.style.pointerEvents = 'none';
@@ -601,6 +633,7 @@
     controlsWrap.style.pointerEvents = 'auto';
     emptyMsg.hidden = true;
     videoEl.hidden = false;
+    centerPlay.hidden = false;
 
     currentVideoIdx = 0;
     prevBtn.disabled = videos.length <= 1;
@@ -609,36 +642,37 @@
     prevBtn.onclick = () => switchTvChannel(videos, (currentVideoIdx - 1 + videos.length) % videos.length);
     nextBtn.onclick = () => switchTvChannel(videos, (currentVideoIdx + 1) % videos.length);
 
-    await renderTvChannel(videos[0], 0);
+    renderTvChannel(videos[0], 0);
   }
 
   function switchTvChannel(videos, nextIdx) {
     const staticOverlay = document.getElementById('tvStaticOverlay');
     staticOverlay.classList.add('active');
-    setTimeout(async () => {
+    setTimeout(() => {
       currentVideoIdx = nextIdx;
-      await renderTvChannel(videos[nextIdx], nextIdx);
+      renderTvChannel(videos[nextIdx], nextIdx);
       setTimeout(() => staticOverlay.classList.remove('active'), 180);
     }, 220);
   }
 
-  async function renderTvChannel(video, idx) {
+  function renderTvChannel(video, idx) {
     const videoEl = document.getElementById('tvVideoEl');
+    const centerPlay = document.getElementById('tvCenterPlay');
     const chBadge = document.getElementById('tvChBadge');
     const titleEl = document.getElementById('tvVideoTitle');
     const descEl = document.getElementById('tvVideoDesc');
 
     chBadge.textContent = `CH ${String(idx + 1).padStart(2, '0')}`;
-    titleEl.textContent = (video.title || `Saluran ${idx + 1}`) + ' (Memuat...)';
+    titleEl.textContent = video.title || `Saluran ${idx + 1}`;
     descEl.textContent = video.description || '';
 
     const rawUrl = video.video_url || '';
     videoEl.dataset.rawUrl = rawUrl;
     videoEl.dataset.fallbackTried = '';
-    videoEl.src = await resolvePlayableMediaUrl(rawUrl, 30000);
+    videoEl.src = normalizeDriveMediaUrl(rawUrl, 'video');
     videoEl.load();
-    titleEl.textContent = video.title || `Saluran ${idx + 1}`;
 
+    centerPlay.hidden = false;
     document.getElementById('tvSeekBar').value = 0;
     document.getElementById('tvTimeCurrent').textContent = '00:00';
     document.getElementById('tvTimeTotal').textContent = '00:00';
@@ -647,6 +681,7 @@
 
   function bindTvControls() {
     const videoEl = document.getElementById('tvVideoEl');
+    const centerPlay = document.getElementById('tvCenterPlay');
     const playBtn = document.getElementById('tvPlayBtn');
     const rewindBtn = document.getElementById('tvRewindBtn');
     const forwardBtn = document.getElementById('tvForwardBtn');
@@ -666,6 +701,7 @@
     };
 
     playBtn.addEventListener('click', togglePlay);
+    centerPlay.addEventListener('click', togglePlay);
     videoEl.addEventListener('click', togglePlay);
 
     rewindBtn.addEventListener('click', () => {
@@ -706,16 +742,19 @@
     });
 
     videoEl.addEventListener('play', () => {
+      centerPlay.hidden = true;
       playBtn.innerHTML = '&#10074;&#10074;';
       pauseMusicForVideo();
     });
 
     videoEl.addEventListener('pause', () => {
+      centerPlay.hidden = false;
       playBtn.innerHTML = '&#9654;';
       resumeMusicAfterVideo();
     });
 
     videoEl.addEventListener('ended', () => {
+      centerPlay.hidden = false;
       playBtn.innerHTML = '&#9654;';
       resumeMusicAfterVideo();
     });
@@ -723,10 +762,10 @@
     videoEl.addEventListener('error', () => {
       if (videoEl.dataset.fallbackTried) return;
       const raw = videoEl.dataset.rawUrl || '';
-      const m = raw.match(/\/file\/d\/([a-zA-Z0-9_-]+)/) || raw.match(/[?&]id=([a-zA-Z0-9_-]+)/);
-      if (m && raw.includes('drive.google.com')) {
+      const fileId = extractDriveFileId(raw);
+      if (fileId) {
         videoEl.dataset.fallbackTried = '1';
-        videoEl.src = `https://docs.google.com/uc?export=open&id=${m[1]}`;
+        videoEl.src = `https://docs.google.com/uc?export=open&id=${fileId}`;
         videoEl.load();
       }
     });
@@ -740,7 +779,7 @@
   }
 
   /* ==========================================================================
-     Interactive Gifts (Unbox Only, No Claim)
+     Interactive Scratch-Card Gifts
      ========================================================================== */
   function renderGifts(gifts) {
     const grid = document.getElementById('giftsGrid');
@@ -762,30 +801,88 @@
       const isLink = /^https?:\/\//i.test(voucher);
 
       card.innerHTML = `
-        <div class="gift-box-closed" role="button" tabindex="0" aria-label="Buka kado ${escapeHtml(gift.title)}">
-          <div class="gift-ribbon-icon">&#127873;</div>
-          <h3 class="gift-title">${escapeHtml(gift.title || 'Hadiah')}</h3>
-          <p style="font-size:0.84rem;color:var(--pink-soft);">Klik untuk buka</p>
-        </div>
         <div class="gift-open-content">
           <img class="gift-img" src="${escapeHtml(imgUrl)}" alt="${escapeHtml(gift.title)}" onerror="this.src='assets/placeholder-photo.svg'">
           <h3 class="gift-title">${escapeHtml(gift.title || 'Hadiah')}</h3>
           <p class="gift-desc">${escapeHtml(gift.description || '')}</p>
           ${voucher ? `<div class="gift-voucher">${isLink ? `<a href="${escapeHtml(voucher)}" target="_blank" rel="noopener noreferrer">Buka Tautan Hadiah</a>` : `Kode: <strong>${escapeHtml(voucher)}</strong>`}</div>` : ''}
         </div>
+        <canvas class="scratch-canvas" aria-label="Gesek untuk membuka hadiah ${escapeHtml(gift.title || '')}"></canvas>
       `;
 
-      const closedBox = card.querySelector('.gift-box-closed');
-      closedBox.addEventListener('click', () => card.classList.add('unboxed'));
-      closedBox.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          card.classList.add('unboxed');
-        }
-      });
-
       grid.appendChild(card);
+      const canvas = card.querySelector('.scratch-canvas');
+      initScratchCanvas(canvas, gift.title || 'Kado Spesial');
     });
+  }
+
+  function initScratchCanvas(canvas, label) {
+    const ctx = canvas.getContext('2d');
+    let isDrawing = false;
+    let revealed = false;
+
+    const paintFoil = () => {
+      if (revealed) return;
+      const rect = canvas.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      canvas.width = rect.width;
+      canvas.height = rect.height;
+
+      const grad = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
+      grad.addColorStop(0, '#5E1F3F');
+      grad.addColorStop(0.5, '#9A3B63');
+      grad.addColorStop(1, '#4A1836');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      ctx.fillStyle = 'rgba(255, 245, 248, 0.9)';
+      ctx.font = '700 16px "Plus Jakarta Sans", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(label, canvas.width / 2, canvas.height / 2 - 8);
+
+      ctx.fillStyle = '#FF9EBB';
+      ctx.font = '500 13px "Plus Jakarta Sans", sans-serif';
+      ctx.fillText('Gesek di sini untuk lihat kado', canvas.width / 2, canvas.height / 2 + 16);
+    };
+
+    requestAnimationFrame(paintFoil);
+
+    const getPos = (e) => {
+      const rect = canvas.getBoundingClientRect();
+      const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+      const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+      return { x: clientX - rect.left, y: clientY - rect.top };
+    };
+
+    const scratchAt = (pos) => {
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.beginPath();
+      ctx.arc(pos.x, pos.y, 24, 0, Math.PI * 2);
+      ctx.fill();
+    };
+
+    const checkProgress = () => {
+      if (revealed || !canvas.width || !canvas.height) return;
+      const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      let cleared = 0;
+      const step = 16;
+      for (let i = 3; i < pixels.length; i += 4 * step) {
+        if (pixels[i] < 128) cleared++;
+      }
+      const ratio = cleared / (pixels.length / (4 * step));
+      if (ratio >= 0.4) {
+        revealed = true;
+        canvas.classList.add('revealed');
+      }
+    };
+
+    canvas.addEventListener('mousedown', (e) => { isDrawing = true; scratchAt(getPos(e)); });
+    canvas.addEventListener('mousemove', (e) => { if (isDrawing) scratchAt(getPos(e)); });
+    window.addEventListener('mouseup', () => { if (isDrawing) { isDrawing = false; checkProgress(); } });
+
+    canvas.addEventListener('touchstart', (e) => { isDrawing = true; scratchAt(getPos(e)); }, { passive: true });
+    canvas.addEventListener('touchmove', (e) => { if (isDrawing) scratchAt(getPos(e)); }, { passive: true });
+    canvas.addEventListener('touchend', () => { if (isDrawing) { isDrawing = false; checkProgress(); } });
   }
 
   /* ==========================================================================
